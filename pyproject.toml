@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nullwright"
+version = "0.1.0"
+description = "An open harness that makes automated systems prove they beat luck before anyone trusts them."
+requires-python = ">=3.11"
+dependencies = ["numpy"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+nullwright = "nullwright.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["nullwright*"]
