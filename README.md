@@ -20,51 +20,53 @@ pieces and asked a question it cannot dodge.
 
 ## The four pieces
 
-1. **Pre-registration** (`nullwright.prereg`). Freeze the hypothesis, the metric, the sample
-   size and the stopping rule *before* data is seen, and hash the file. Changing your mind
-   afterwards breaks the hash.
-2. **Hash-chained ledger** (`nullwright.ledger`). Every forward prediction is appended with the
-   previous record's hash. Editing or deleting a record breaks the chain, and `audit` reports
-   the exact index.
-3. **Null tests** (`nullwright.nulls`). Permutation tests, placebo runs and luck percentiles.
-   The question is not "did it work" but "does it beat what randomness produces".
-4. **Verdict** (`nullwright.verdict`). A pass or fail with its metrics, its null results and its
-   notes, rendered as the markdown a reviewer reads.
+1. **Pre-registration** (`nullwright.prereg`). Freeze the arms, the sample size, the nulls and the
+   threshold *before* data is seen. Compare with a published digest to catch a re-lock.
+2. **Hash-chained ledger** (`nullwright.ledger`). Every prediction and outcome carries the previous
+   hash and its own time. Edits break the chain at an exact index; a published head also catches
+   truncation and rebuilding.
+3. **Null tests** (`nullwright.nulls`). Random runs, block permutation, exact binomial, and Holm
+   correction. The question is not "did it work" but "does it beat what randomness produces".
+4. **Verdict** (`nullwright.study`). PASS, FAIL or INVALID, *computed* from the other three.
 
 ## Quick start
 
 ```bash
-python -m nullwright lock protocol.json -o protocol.lock.json
-python -m nullwright verify protocol.lock.json
-python -m nullwright append predictions.jsonl '{"pred": 0.71, "horizon": "1d"}'
-python -m nullwright audit predictions.jsonl
+pip install .
+python examples/demo_end_to_end.py
 ```
 
-```python
-from nullwright import prereg, ledger, nulls
-from nullwright.verdict import Verdict
+Write `protocol.json` (see [`docs/METHOD.md`](docs/METHOD.md)), then:
 
-lock = prereg.lock({"hypothesis": "edge over random entry", "n_trades": 500})
-assert prereg.verify(lock)                      # False if the protocol was edited
-
-p = nulls.permutation_test(real_returns, random_returns, n_perm=10000)
-v = Verdict(name="my-system", passed=(p < 0.05), nulls={"permutation_p": round(p, 4)})
-print(v.render())
+```bash
+python -m nullwright lock protocol.json -o protocol.lock.json      # publish the digest it prints
+python -m nullwright start ledger.jsonl protocol.lock.json
+python -m nullwright controls ledger.jsonl protocol.lock.json controls.json
+python -m nullwright predict ledger.jsonl protocol.lock.json main trade-1 1
+python -m nullwright head ledger.jsonl -o head-1.json              # publish this too
+python -m nullwright outcome ledger.jsonl protocol.lock.json main trade-1 0.0042
+python -m nullwright run ledger.jsonl protocol.lock.json --controls controls.json     --expect <published digest> --head head-1.json
 ```
+
+Values are JSON. Use `-` for stdin or `@file` to avoid shell quoting. Exit codes: 0 done (PASS or
+FAIL), 1 check failed, 2 input error, 3 INVALID. From Python, `study.record_many()` writes a batch
+with one disk flush.
+
+A verdict says the record is consistent and the result beats its nulls. It cannot say the data is
+true or that nothing was left out. Read [the known limits](docs/METHOD.md#known-limits).
 
 ## Design constraints
 
-- **Pure stdlib plus numpy.** No frameworks, no services, no cloud calls. `pandas` is optional
-  and only used in examples. This is deliberate: an audit tool that needs a vendor is not an
-  audit tool.
+- **Pure stdlib plus numpy.** No frameworks, no services, no cloud calls. This is deliberate: an
+  audit tool that needs a vendor is not an audit tool.
 - **Self-hosted.** Runs offline. Nothing leaves the machine.
 - **Negative results are first-class.** A FAIL verdict is a successful run, not an error.
 
 ## Status
 
-`0.1.0`, early. Core is implemented and covered by 11 tests. Next: report rendering for
-multi-arm studies, a registry of published negative results, and adapters so the harness can be
-pointed at a non-trading system without rewriting the nulls.
+`0.2.0`, early. Breaking changes from 0.1: `permutation_test` is one-sided by default, bad numbers
+raise, locks and ledgers use a new format (0.1 locks still verify; 0.1 ledgers do not), and a missing
+ledger is no longer "intact". Next: a registry of published negative results.
 
 ## Licence
 

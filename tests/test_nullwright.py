@@ -16,7 +16,8 @@ def test_lock_and_verify_roundtrip(tmp_path):
     path = tmp_path / "lock.json"
     rec = prereg.lock(protocol, path)
     assert prereg.verify(json.loads(path.read_text())) is True
-    assert rec["sha256"] == prereg.digest(protocol)
+    body = {k: v for k, v in rec.items() if k != "sha256"}
+    assert rec["sha256"] == prereg.digest(body)  # 0.2: the digest covers locked_at too
 
 
 def test_tampered_protocol_fails_verification():
