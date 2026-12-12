@@ -1,49 +1,51 @@
-"""End-to-end run: lock, record, test, verdict. No network, no cloud."""
-import json
+"""Four synthetic systems, one protocol: lock, predict, observe, verdict. No network."""
+import sys
 import tempfile
 from pathlib import Path
 
-import numpy as np
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from nullwright import ledger, nulls, prereg
-from nullwright.verdict import Verdict
+import numpy as np  # noqa: E402
 
-PROTOCOL = {
-    "hypothesis": "mean return of real entries exceeds random entries",
-    "metric": "mean_return",
-    "n_trades": 500,
-    "stopping_rule": "fixed, no peeking",
-    "null_model": "permutation of entry labels",
-}
+from nullwright import prereg, study  # noqa: E402
 
-tmp = Path(tempfile.mkdtemp())
-lock_path = tmp / "protocol.lock.json"
-ledger_path = tmp / "predictions.jsonl"
+N, RUNS = 100, 199
 
-rec = prereg.lock(PROTOCOL, lock_path)
-print(f"1. protocol locked   sha256={rec['sha256'][:16]}...  intact={prereg.verify(rec)}")
 
-for i in range(5):
-    ledger.append(ledger_path, {"trade": i, "predicted_sign": 1, "horizon": "1d"})
-ok, idx = ledger.verify_chain(ledger_path)
-print(f"2. ledger written    records=5  chain_intact={ok}")
+def simulate(name, edge, folder, drop_loser=False):
+    protocol = {
+        "schema": study.SCHEMA, "name": name, "arms": ["main"], "n": N,
+        "hypothesis": "mean return per trade exceeds random entry",
+        "nulls": [{"name": "random entry", "method": "random_runs", "runs": RUNS},
+                  {"name": "labels", "method": "permutation", "n_perm": 999, "block_size": 5}],
+        "notes": "Synthetic data.",
+    }
+    lock = prereg.lock(protocol)
+    path = Path(folder) / f"{name}.jsonl"
+    study.start(path, lock)
 
-rng = np.random.default_rng(42)
-real = rng.normal(0.0002, 0.01, 500)      # barely positive
-random_entries = rng.normal(0.0, 0.01, 500)
+    rng = np.random.default_rng(42)
+    # Each random run is a whole run of N trades, never a single trade.
+    controls = {"random entry": {"main": rng.normal(0, 0.01, (RUNS, N)).tolist()},
+                "labels": {"main": rng.normal(0, 0.01, N).tolist()}}
+    study.commit_controls(path, lock, controls)
 
-p = nulls.permutation_test(real, random_entries, n_perm=5000, seed=1)
-placebo = rng.normal(0.0, 0.01, 200)
-pp = nulls.placebo_p(float(real.mean()), placebo)
-luck = nulls.luck_percentile(float(real.mean()), placebo)
-print(f"3. nulls             permutation_p={p:.4f}  placebo_p={pp:.3f}  luck_pct={luck:.1f}")
+    returns = rng.normal(edge, 0.01, N)
+    ids = [str(i) for i in range(N)]
+    study.record_many(path, lock, [("prediction", {"arm": "main", "id": i, "value": "long"})
+                                   for i in ids])
+    outcomes = [("outcome", {"arm": "main", "id": i, "value": float(r)})
+                for i, r in zip(ids, returns)]
+    if drop_loser:
+        del outcomes[int(np.argmin(returns))]
+    study.record_many(path, lock, outcomes)
+    return study.run(path, lock, controls)
 
-verdict = Verdict(
-    name="demo-500-trades",
-    passed=(p < 0.05 and luck > 95),
-    metrics={"trades": 500, "mean_return": round(float(real.mean()), 6)},
-    nulls={"permutation_p": round(p, 4), "placebo_p": round(pp, 3), "luck_percentile": round(luck, 1)},
-    notes="Synthetic data. A system this close to noise should fail, and it does.",
-)
-print("4. verdict\n")
-print(verdict.render())
+
+with tempfile.TemporaryDirectory() as tmp:
+    verdicts = [simulate("coin-flip", 0.0, tmp), simulate("real-edge", 0.008, tmp),
+                simulate("losing", -0.008, tmp),
+                simulate("dropped-loser", 0.008, tmp, drop_loser=True)]
+for v in verdicts:
+    print(f"{v.name}: {v.status}{'  (' + v.notes + ')' if v.status == 'INVALID' else ''}")
+print("\n" + verdicts[1].render())
