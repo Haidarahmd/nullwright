@@ -11,9 +11,10 @@ result appears by chance.
 
 ## Why it exists
 
-It was built to judge one automated trading system, and it worked: the system failed, the
-verdict was published, and the system was shut down instead of being retuned until something
-looked good. That case study is in [`examples/apex_case_study.md`](examples/apex_case_study.md).
+It came out of Apex Terminal X, a trading system that failed its tests and was closed. The written
+rules and null tests there were real, but they were spread across several studies and no outsider
+could check the order in which things happened. The case study, including a correction to what this
+project first claimed about it, is in [`examples/apex_case_study.md`](examples/apex_case_study.md).
 
 The method generalises. Any system that makes a performance claim can be pointed at these four
 pieces and asked a question it cannot dodge.
